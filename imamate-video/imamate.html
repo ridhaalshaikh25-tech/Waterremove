@@ -86,6 +86,11 @@ SCENES.push({ id: 'hasan', focus: 'hasan', show: ['hasan', 'fhasan:meet'], head:
 SCENES.push({ id: 'ali', focus: 'ali', show: ['abutalib', 'asad'], head: ['الإمام الأول', 'علي بن أبي طالب', 'أمير المؤمنين'] });
 SCENES.push({ id: 'zahra', focus: 'zahra', show: ['nabi', 'khadija'], head: ['الأصل', 'بيت النبوة', 'فاطمة الزهراء بنت رسول الله ﷺ'] });
 SCENES.push({ id: 'outro' });
+// visuals lead the voice: a scene starts (camera moves, title in) before its first word, and each
+// parent is already landing as the narrator names them
+const LEAD_SCENE = .9, LEAD_CUE = .6;
+for (const k in TIMING.scenes) if (k !== 'intro') TIMING.scenes[k] = Math.max(0, TIMING.scenes[k] - LEAD_SCENE);
+for (const k in TIMING.cues) TIMING.cues[k] = Math.max(0, TIMING.cues[k] - LEAD_CUE);
 SCENES.forEach((s, i) => { s.t0 = TIMING.scenes[s.id]; });
 SCENES.forEach((s, i) => { s.t1 = i + 1 < SCENES.length ? SCENES[i + 1].t0 : TIMING.total; s.len = s.t1 - s.t0; });
 const CUE = TIMING.cues;
@@ -124,7 +129,7 @@ function camera(t) {
   if (s.id === 'intro') { const c0 = camFor(SCENES[1]); return { ...c0, k: c0.k * lerp(.9, 1, ease(prog(t, s.t1 - 2.5, s.t1))) }; }
   if (s.id === 'outro') { const a = camFor(SCENES[SCENES.length - 2]), p = ease(prog(t, s.t0, s.t0 + 3.6));
     return { cx: lerp(a.cx, WIDE.cx, p), cy: lerp(a.cy, WIDE.cy, p), k: Math.exp(lerp(Math.log(a.k), Math.log(WIDE.k), p)) }; }
-  const prev = camFor(SCENES[i - 1]) || camFor(s), cur = camFor(s), p = ease(prog(t, s.t0, s.t0 + 1.3));
+  const prev = camFor(SCENES[i - 1]) || camFor(s), cur = camFor(s), p = ease(prog(t, s.t0, s.t0 + 1.0));
   return { cx: lerp(prev.cx, cur.cx, p), cy: lerp(prev.cy, cur.cy, p), k: lerp(prev.k, cur.k, p) };
 }
 function withCamera(cam, fn) { ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(cam.k, cam.k); ctx.translate(-cam.cx, -cam.cy); fn(); ctx.restore(); }
@@ -248,7 +253,7 @@ function branch(a, b, style, t0, t) {
 // ---------- header (screen space) ----------
 function header(t) {
   const s = SCENES.find(s => t >= s.t0 && t < s.t1); if (!s || !s.head) return;
-  const inA = prog(t, s.t0 + .25, s.t0 + .9), outA = 1 - prog(t, s.t1 - .45, s.t1 - .05), a = inA * outA;
+  const inA = prog(t, s.t0 + .1, s.t0 + .6), outA = 1 - prog(t, s.t1 - .45, s.t1 - .05), a = inA * outA;
   if (a <= 0) return;
   const dy = (1 - easeOut(inA)) * 26;
   ctx.save(); ctx.globalAlpha = a;
