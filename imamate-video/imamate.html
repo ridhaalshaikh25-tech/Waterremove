@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="ar">
+<head>
+<meta charset="utf-8">
+<title>شجرة الأئمة الاثني عشر</title>
+<style>
+  @font-face{font-family:"Amiri";src:url(fonts/amiri-arabic-400-normal.woff2) format("woff2");font-weight:400}
+  @font-face{font-family:"Amiri";src:url(fonts/amiri-arabic-700-normal.woff2) format("woff2");font-weight:700}
+  @font-face{font-family:"Amiri Quran";src:url(fonts/amiri-quran-arabic-400-normal.woff2) format("woff2")}
+  html,body{margin:0;background:#2a2418;display:grid;place-items:center;height:100vh}
+  canvas{height:100vh;width:auto}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// draw(frame) is a pure function of the frame number. Timing lives in SCENES only, so it can be
+// re-timed to the narrator's recording by changing the scene lengths.
+const W = 1080, H = 1920, FPS = 30;
+const cv = document.getElementById('c');
+let ctx = cv.getContext('2d');
+window.READY = Promise.all([
+  document.fonts.load('700 60px Amiri'), document.fonts.load('400 60px Amiri'), document.fonts.load('60px "Amiri Quran"'),
+]);
+
+// palette: an illuminated genealogy manuscript. parchment, deep green ink, gold leaf, one muted red.
+const PARCH = '#efe3c6', PARCH_D = '#e2d1aa', GREEN = '#1d4a3b', GREEN_D = '#123328', GOLD = '#b48a32',
+      GOLD_L = '#d9b866', INK = '#2b2418', ROSE = '#8a3b2e';
+
+// ---------- math ----------
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => { t = clamp(t); return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+const easeOut = t => 1 - Math.pow(1 - clamp(t), 3);
+const back = t => { t = clamp(t); const c = 1.4; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+function rng(seed) { let a = seed | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- the tree (world coordinates; one level = S) ----------
+const S = 560, R_IMAM = 122, R_KIN = 92;
+// k = level above the Mahdi. Mothers of trunk node k sit at level k+0.62, alternating sides.
+const side = k => (k % 2 === 0 ? 1 : -1);
+const N = {};
+function node(id, x, y, kind, lines, alt) { N[id] = { id, x, y, kind, lines, alt }; }
+const trunk = [
+  ['mahdi', 'المهدي'], ['askari', 'العسكري'], ['hadi', 'الهادي'], ['jawad', 'الجواد'], ['rida', 'الرضا'],
+  ['kazim', 'الكاظم'], ['sadiq', 'الصادق'], ['baqir', 'الباقر'], ['sajjad', 'السجاد'], ['husayn', 'الحسين'],
+];
+trunk.forEach(([id, name], k) => node(id, 0, -k * S, 'imam', [name]));
+const mothers = [
+  ['narjis', ['نرجس'], 'وتُعرف: مليكة'], ['salil', ['سليل'], 'وتُعرف: حُديث'], ['samana', ['سمانة', 'المغربية'], ''],
+  ['sabika', ['سبيكة', 'النوبية'], 'وتُعرف: الخيزران'], ['najma', ['نجمة'], 'وتُعرف: تُكتم'], ['hamida', ['حميدة', 'البربرية'], 'وتُعرف: المصفّاة'],
+  ['farwa', ['فاطمة', 'بنت القاسم'], 'أم فروة'], ['fhasan', ['فاطمة', 'بنت الحسن'], 'أم عبد الله'], ['shahr', ['شهربانو'], 'وتُعرف: شاه زنان'],
+];
+mothers.forEach(([id, lines, alt], k) => node(id, side(k) * 330, -(k + .62) * S, 'kin', lines, alt));
+node('hasan', -350, -9 * S, 'imam', ['الحسن']);
+node('ali', 200, -10 * S, 'imam', ['علي']);
+node('zahra', -200, -10 * S, 'kin', ['فاطمة', 'الزهراء']);
+N.couple = { id: 'couple', x: 0, y: -10 * S, kind: 'point', lines: [] };
+node('abutalib', 410, -11 * S, 'kin', ['أبو طالب']);
+node('asad', 165, -11 * S, 'kin', ['فاطمة', 'بنت أسد']);
+node('khadija', -165, -11 * S, 'kin', ['خديجة', 'الكبرى']);
+node('nabi', -410, -11 * S, 'nabi', ['محمد', 'ﷺ']);
+
+// edges: [from (child), to (parent), style]
+const E = [];
+for (let k = 0; k < 9; k++) { E.push([trunk[k][0], trunk[k + 1][0], 'trunk']); E.push([trunk[k][0], mothers[k][0], 'kinSide']); }
+E.push(['zahra', 'ali', 'bar'], ['husayn', 'couple', 'trunk'], ['hasan', 'couple', 'trunk'],
+       ['fhasan', 'hasan', 'meet'], ['ali', 'abutalib', 'trunk'], ['ali', 'asad', 'kin'],
+       ['zahra', 'nabi', 'trunk'], ['zahra', 'khadija', 'kin']);
+
+// ---------- storyboard (draft timing; replace the lengths with the narration's) ----------
+// header: [ordinal, full name, note]; show: nodes revealed in this scene (each pops, its edge draws in)
+const ORD = ['الثاني عشر', 'الحادي عشر', 'العاشر', 'التاسع', 'الثامن', 'السابع', 'السادس', 'الخامس', 'الرابع', 'الثالث'];
+const FULL = ['محمد بن الحسن المهدي', 'الحسن بن علي العسكري', 'علي بن محمد الهادي', 'محمد بن علي الجواد', 'علي بن موسى الرضا',
+              'موسى بن جعفر الكاظم', 'جعفر بن محمد الصادق', 'محمد بن علي الباقر', 'علي بن الحسين السجاد', 'الحسين بن علي'];
+const SUB = ['الحجة القائم', '', '', '', '', '', '', 'فيه التقى نسل الحسن ونسل الحسين', 'زين العابدين', 'سيد الشهداء'];
+const SCENES = [{ id: 'intro', len: 10 }];
+trunk.forEach(([id], k) => {
+  const show = k === 0 ? ['mahdi'] : [];
+  if (k < 9) show.push(trunk[k + 1][0], mothers[k][0]); else show.push('ali', 'zahra');
+  SCENES.push({ id, len: k === 7 ? 9 : 7, focus: id, show, head: ['الإمام ' + ORD[k], FULL[k], SUB[k]] });
+});
+SCENES.push({ id: 'hasan', len: 7, focus: 'hasan', show: ['hasan', 'fhasan:meet'], head: ['الإمام الثاني', 'الحسن بن علي المجتبى', 'أخو الحسين، ابن علي وفاطمة'] });
+SCENES.push({ id: 'ali', len: 7, focus: 'ali', show: ['abutalib', 'asad'], head: ['الإمام الأول', 'علي بن أبي طالب', 'أمير المؤمنين'] });
+SCENES.push({ id: 'zahra', len: 8, focus: 'zahra', show: ['nabi', 'khadija'], head: ['الأصل', 'بيت النبوة', 'فاطمة الزهراء بنت رسول الله ﷺ'] });
+SCENES.push({ id: 'outro', len: 12 });
+let acc = 0; for (const s of SCENES) { s.t0 = acc; acc += s.len; s.t1 = acc; }
+const DUR = acc, FRAMES = Math.round(DUR * FPS);
+
+// reveal times per node / edge, derived from the scenes
+const APPEAR = {}, EDGE_T = {};
+for (const s of SCENES) (s.show || []).forEach((tok, i) => {
+  const [id, mode] = tok.split(':');
+  const t = s.t0 + (s.id === 'mahdi' && id === 'mahdi' ? .2 : 1.0 + i * 1.1);
+  if (mode === 'meet') { EDGE_T['fhasan>hasan'] = s.t0 + 2.4; return; }
+  APPEAR[id] = t;
+});
+for (const [a, b, st] of E) { const k = a + '>' + b; if (EDGE_T[k] === undefined) EDGE_T[k] = Math.max(APPEAR[a] ?? 0, APPEAR[b] - .35); }
+APPEAR.hasan = SCENES.find(s => s.id === 'hasan').t0 + .9;
+EDGE_T['hasan>couple'] = APPEAR.hasan - .3; EDGE_T['zahra>ali'] = APPEAR.zahra + .2; EDGE_T['husayn>couple'] = APPEAR.zahra + .5;
+
+// ---------- camera ----------
+function camFor(s) {
+  if (!s.focus) return null;
+  const n = N[s.focus];
+  // header occupies the top 450 px: keep the tree between screen y 590 and 1750
+  const at = (wy, sy, k, cx = 0) => ({ cx, cy: wy - (sy - 960) / k, k });
+  if (s.id === 'hasan') return at(-8.81 * S, 1180, .7, -150);
+  if (s.id === 'husayn') return at(-9 * S, 1170, .84, 0);
+  if (s.id === 'ali') return at(-10.5 * S, 1010, 1.0, 120);
+  if (s.id === 'zahra') return at(-10.5 * S, 1010, .95, -60);
+  return at(n.y, 1560, 1.12);
+}
+const WIDE = { cx: 0, cy: -5.45 * S, k: .285 };
+function camera(t) {
+  const i = SCENES.findIndex(s => t >= s.t0 && t < s.t1), s = SCENES[i < 0 ? SCENES.length - 1 : i];
+  if (s.id === 'intro') { const c0 = camFor(SCENES[1]); return { ...c0, k: c0.k * lerp(.9, 1, ease(prog(t, s.t1 - 2.5, s.t1))) }; }
+  if (s.id === 'outro') { const a = camFor(SCENES[SCENES.length - 2]), p = ease(prog(t, s.t0, s.t0 + 3.6));
+    return { cx: lerp(a.cx, WIDE.cx, p), cy: lerp(a.cy, WIDE.cy, p), k: Math.exp(lerp(Math.log(a.k), Math.log(WIDE.k), p)) }; }
+  const prev = camFor(SCENES[i - 1]) || camFor(s), cur = camFor(s), p = ease(prog(t, s.t0, s.t0 + 1.3));
+  return { cx: lerp(prev.cx, cur.cx, p), cy: lerp(prev.cy, cur.cy, p), k: lerp(prev.k, cur.k, p) };
+}
+function withCamera(cam, fn) { ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(cam.k, cam.k); ctx.translate(-cam.cx, -cam.cy); fn(); ctx.restore(); }
+
+// ---------- layout registry (scripts/layout-check.mjs) ----------
+let LAYOUT = [];
+function claim(id, kind, x, y, w, h) {
+  const m = ctx.getTransform(), P = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([a, c]) => [m.a * a + m.c * c + m.e, m.b * a + m.d * c + m.f]);
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const box = { id, kind, x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  if (box.x + box.w > 0 && box.x < W && box.y + box.h > 0 && box.y < H) LAYOUT.push(box);
+}
+
+// ---------- ground: parchment with a faint eight-point girih lattice ----------
+const ground = document.createElement('canvas'); ground.width = W; ground.height = H;
+(() => {
+  const g = ground.getContext('2d'), r = rng(11);
+  const lg = g.createLinearGradient(0, 0, 0, H); lg.addColorStop(0, '#f3e8cd'); lg.addColorStop(1, '#e9dbb8');
+  g.fillStyle = lg; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(160,120,50,.075)'; g.lineWidth = 2;
+  const st = 135;
+  for (let y = -st; y < H + st; y += st) for (let x = -st; x < W + st; x += st) star8(g, x + ((y / st) % 2 ? st / 2 : 0), y, st * .42);
+  for (let i = 0; i < 70000; i++) { g.fillStyle = r() < .5 ? 'rgba(90,65,30,.05)' : 'rgba(255,250,235,.09)'; g.fillRect(r() * W, r() * H, 1 + r() * 1.6, 1 + r() * 1.6); }
+  for (let i = 0; i < 18; i++) { const x = r() * W, y = r() * H, rr = 60 + r() * 200, sg = g.createRadialGradient(x, y, 0, x, y, rr);
+    sg.addColorStop(0, 'rgba(150,110,50,.045)'); sg.addColorStop(1, 'rgba(150,110,50,0)'); g.fillStyle = sg; g.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+  const vg = g.createRadialGradient(W / 2, H / 2, H * .3, W / 2, H / 2, H * .72); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(70,45,15,.22)');
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+})();
+function star8(g, cx, cy, r) {
+  g.beginPath();
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + Math.PI / 8, rr = i % 2 ? r * .62 : r; const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.closePath(); g.stroke();
+}
+
+// ---------- text ----------
+function arText(txt, x, y, size, col, o = {}) {
+  ctx.save(); ctx.direction = 'rtl'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `${o.weight || 700} ${size}px ${o.family || 'Amiri'}`; ctx.fillStyle = col; ctx.globalAlpha *= o.alpha ?? 1;
+  ctx.fillText(txt, x, y); const w = ctx.measureText(txt).width; ctx.restore(); return w;
+}
+
+// ---------- medallions ----------
+function medallion(n, t) {
+  const t0 = APPEAR[n.id]; if (t0 === undefined || t < t0) return;
+  const p = back(prog(t, t0, t0 + .7)), a = prog(t, t0, t0 + .35);
+  const r = (n.kind === 'imam' ? R_IMAM : n.kind === 'nabi' ? R_KIN + 8 : R_KIN);
+  ctx.save(); ctx.translate(n.x, n.y); ctx.scale(p, p); ctx.globalAlpha = a;
+  // a ring of light the moment it lands
+  const flash = 1 - prog(t, t0 + .1, t0 + 1.4);
+  if (flash > 0) { const g = ctx.createRadialGradient(0, 0, r * .8, 0, 0, r * 2.1); g.addColorStop(0, `rgba(217,184,102,${.5 * flash})`); g.addColorStop(1, 'rgba(217,184,102,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 2.1, 0, 7); ctx.fill(); }
+  ctx.fillStyle = 'rgba(60,40,10,.18)'; ctx.beginPath(); ctx.arc(6, 9, r + 10, 0, 7); ctx.fill();
+  const dark = n.kind !== 'kin';
+  // outer gold rosette: 16 petals
+  ctx.fillStyle = GOLD; ctx.beginPath();
+  for (let i = 0; i <= 64; i++) { const ang = i / 64 * Math.PI * 2, rr = r + 10 + Math.cos(ang * 16) * 5; const x = Math.cos(ang) * rr, y = Math.sin(ang) * rr; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.fill();
+  ctx.fillStyle = GOLD_L; ctx.beginPath(); ctx.arc(0, 0, r + 3, 0, 7); ctx.fill();
+  const g = ctx.createRadialGradient(-r * .3, -r * .35, r * .1, 0, 0, r);
+  if (dark) { g.addColorStop(0, n.kind === 'nabi' ? '#2f6b52' : '#2a5e4b'); g.addColorStop(1, GREEN_D); }
+  else { g.addColorStop(0, '#fbf4e2'); g.addColorStop(1, '#ead9b2'); }
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r - 3, 0, 7); ctx.fill();
+  ctx.strokeStyle = dark ? 'rgba(217,184,102,.55)' : 'rgba(29,74,59,.45)'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(0, 0, r - 13, 0, 7); ctx.stroke();
+  // inner eight-point star, faint
+  ctx.strokeStyle = dark ? 'rgba(217,184,102,.16)' : 'rgba(29,74,59,.1)'; ctx.lineWidth = 2; star8(ctx, 0, 0, r * .8);
+  const col = dark ? '#f6ead0' : GREEN_D;
+  if (n.lines.length === 1) {
+    const fs = n.kind === 'imam' ? 62 : 46;
+    ctx.save(); ctx.font = `700 ${fs}px Amiri`; const w = ctx.measureText(n.lines[0]).width; ctx.restore();
+    arText(n.lines[0], 0, 4, Math.min(fs, fs * (r * 1.6) / w), col);
+  } else {
+    const fs = n.kind === 'nabi' ? 50 : 40;
+    arText(n.lines[0], 0, -fs * .45, n.kind === 'nabi' ? 54 : 44, col);
+    arText(n.lines[1], 0, fs * .72, n.kind === 'nabi' ? 50 : 33, n.kind === 'nabi' ? GOLD_L : (dark ? col : GREEN), { weight: n.kind === 'nabi' ? 400 : 700 });
+  }
+  ctx.restore();
+  claim(n.id, 'keep', n.x - r - 12, n.y - r - 12, (r + 12) * 2, (r + 12) * 2);
+  if (n.alt) {  // the second name, small, under the medallion
+    const aa = a * prog(t, t0 + .6, t0 + 1.2);
+    if (aa > 0) { const w = arText(n.alt, n.x, n.y + r + 46, 34, ROSE, { weight: 400, alpha: aa }); claim(n.id + '-alt', 'text', n.x - w / 2, n.y + r + 26, w, 42); }
+  }
+}
+
+// ---------- branches ----------
+function edgePath(a, b) {
+  const ra = a.kind === 'imam' ? R_IMAM : R_KIN, rb = b.kind === 'imam' ? R_IMAM : b.kind === 'point' ? -10 : R_KIN;
+  const x0 = a.x, y0 = a.y - ra - 10, x1 = b.x, y1 = b.y + rb + 10;
+  if (Math.abs(x0 - x1) < 2) return [[x0, y0], [x0, (y0 + y1) / 2], [x1, (y0 + y1) / 2], [x1, y1]];
+  const my = lerp(y0, y1, .55);
+  return [[x0, y0], [x0, my], [x1, lerp(y0, y1, .45)], [x1, y1]];
+}
+function bez(P, u) { const [a, b, c, d] = P, m = 1 - u; return [0, 1].map(i => m * m * m * a[i] + 3 * m * m * u * b[i] + 3 * m * u * u * c[i] + u * u * u * d[i]); }
+function branch(a, b, style, t0, t) {
+  if (t < t0) return;
+  const p = ease(prog(t, t0, t0 + (style === 'meet' ? 1.6 : .8)));
+  let P = edgePath(a, b);
+  if (style === 'kinSide') { // arrive at the mother's inner side, leaving room for her second name below
+    const sd = Math.sign(b.x), y0 = a.y - R_IMAM - 10, xe = b.x - sd * (R_KIN + 12);
+    P = [[a.x, y0], [a.x, lerp(y0, b.y, .7)], [xe - sd * 90, b.y], [xe, b.y]];
+  }
+  if (style === 'bar') { const x0 = a.x + R_KIN + 12, x1 = b.x - R_IMAM - 12; P = [[x0, a.y], [lerp(x0, x1, .33), a.y], [lerp(x0, x1, .66), b.y], [x1, b.y]]; }
+  if (style === 'meet') { const x0 = a.x - 20, y0 = a.y - R_KIN - 10, x1 = b.x + 20, y1 = b.y + R_IMAM + 10; P = [[x0, y0], [x0 - 70, lerp(y0, y1, .35)], [x1 - 70, lerp(y0, y1, .65)], [x1, y1]]; }
+  const n = 60, pts = []; for (let i = 0; i <= n * p; i++) pts.push(bez(P, i / n));
+  if (pts.length < 2) return;
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const trace = () => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); };
+  if (style === 'trunk' || style === 'bar') { trace(); ctx.strokeStyle = 'rgba(90,60,15,.25)'; ctx.lineWidth = 22; ctx.stroke(); trace(); ctx.strokeStyle = GOLD; ctx.lineWidth = 14; ctx.stroke(); trace(); ctx.strokeStyle = GOLD_L; ctx.lineWidth = 4; ctx.stroke(); }
+  else if (style === 'kin' || style === 'kinSide') { trace(); ctx.strokeStyle = GREEN; ctx.globalAlpha = .75; ctx.lineWidth = 6; ctx.stroke(); }
+  else { // the Hasani line meeting the Husayni line: dashed gold, glowing while it draws
+    const glowA = 1 - prog(t, t0 + 1.6, t0 + 4);
+    if (glowA > 0) { trace(); ctx.strokeStyle = `rgba(217,184,102,${.45 * glowA})`; ctx.lineWidth = 30; ctx.stroke(); }
+    trace(); ctx.setLineDash([22, 16]); ctx.strokeStyle = ROSE; ctx.lineWidth = 7; ctx.stroke();
+  }
+  // a leaf of gold travelling at the tip while it grows
+  if (p < 1) { const [x, y] = pts[pts.length - 1]; ctx.fillStyle = GOLD_L; ctx.beginPath(); ctx.arc(x, y, style === 'trunk' ? 12 : 8, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+// ---------- header (screen space) ----------
+function header(t) {
+  const s = SCENES.find(s => t >= s.t0 && t < s.t1); if (!s || !s.head) return;
+  const inA = prog(t, s.t0 + .25, s.t0 + .9), outA = 1 - prog(t, s.t1 - .45, s.t1 - .05), a = inA * outA;
+  if (a <= 0) return;
+  const dy = (1 - easeOut(inA)) * 26;
+  ctx.save(); ctx.globalAlpha = a;
+  // cartouche behind the text
+  const top = 120, hgt = s.head[2] ? 330 : 270;
+  ctx.fillStyle = 'rgba(243,232,205,.9)'; ctx.strokeStyle = GOLD; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.roundRect(90, top + dy, W - 180, hgt, 40); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(104, top + 14 + dy, W - 208, hgt - 28, 30); ctx.stroke();
+  arText(s.head[0], W / 2, top + 62 + dy, 46, GOLD);
+  const w1 = arText(s.head[1], W / 2, top + 150 + dy, s.head[1].length > 18 ? 74 : 86, GREEN_D);
+  if (s.head[2]) arText(s.head[2], W / 2, top + 250 + dy, 40, ROSE, { weight: 400 });
+  ctx.restore();
+  claim('header', 'text', 90, top, W - 180, hgt);
+}
+
+// ---------- title cards (intro / outro) ----------
+function verse(cx, cy, a, size = 100) {
+  // ﴿ذُرِّيَّةً بَعْضُهَا مِن بَعْضٍ ۗ وَاللَّهُ سَمِيعٌ عَلِيمٌ﴾ (آل عمران: 34)
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a;
+  arText('﴿ذُرِّيَّةً بَعْضُهَا مِن بَعْضٍ﴾', cx, cy, size, GREEN_D, { family: '"Amiri Quran"', weight: 400 });
+  arText('وَاللَّهُ سَمِيعٌ عَلِيمٌ', cx, cy + size * 1.35, size * .62, GREEN, { family: '"Amiri Quran"', weight: 400 });
+  arText('آل عمران: ٣٤', cx, cy + size * 2.3, 34, GOLD, { weight: 400 });
+  ctx.restore();
+  claim('verse', 'text', cx - 470, cy - size * .8, 940, size * 3.3);
+}
+function introCard(t) {
+  const s = SCENES[0]; if (t >= s.t1) return;
+  const a = prog(t, .4, 1.6) * (1 - prog(t, s.t1 - 1.6, s.t1 - .4));
+  // bismillah, then the verse, then the title
+  ctx.save(); ctx.globalAlpha = a * (1 - prog(t, 3.0, 3.6));
+  arText('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', W / 2, 860, 74, GREEN_D, { family: '"Amiri Quran"', weight: 400 });
+  ctx.restore();
+  verse(W / 2, 640, a * prog(t, 3.4, 4.4), 96);
+  const ta = a * prog(t, 5.6, 6.6);
+  if (ta > 0) {
+    ctx.save(); ctx.globalAlpha = ta;
+    rule(W / 2, 1150, 300 * easeOut(prog(t, 5.6, 6.8)));
+    arText('شجرة الأئمة', W / 2, 1255, 120, GREEN_D);
+    arText('الاثني عشر', W / 2, 1390, 96, GOLD);
+    rule(W / 2, 1480, 300 * easeOut(prog(t, 5.8, 7)));
+    ctx.restore(); claim('title', 'text', W / 2 - 360, 1170, 720, 290);
+  }
+}
+function rule(cx, y, half) {
+  if (half <= 1) return;
+  ctx.save(); ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - half, y); ctx.lineTo(cx + half, y); ctx.stroke();
+  ctx.fillStyle = GOLD; ctx.translate(cx, y); ctx.rotate(Math.PI / 4); ctx.fillRect(-9, -9, 18, 18); ctx.restore();
+}
+function outroCard(t) {
+  const s = SCENES[SCENES.length - 1]; if (t < s.t0) return;
+  const a = prog(t, s.t0 + 5, s.t0 + 6.2);
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha = a * .84; ctx.fillStyle = PARCH; ctx.fillRect(0, 0, W, H); ctx.restore();
+  LAYOUT = LAYOUT.filter(b => b.kind !== 'keep' && !b.id.endsWith('-alt'));   // the tree is veiled behind the closing card
+  ctx.save(); ctx.globalAlpha = a;
+  rule(W / 2, 560, 300 * easeOut(prog(t, s.t0 + 5, s.t0 + 6.4)));
+  arText('اثنا عشر إمامًا', W / 2, 680, 112, GREEN_D);
+  arText('أصلها واحد: بيت النبوة', W / 2, 820, 64, GOLD);
+  rule(W / 2, 910, 300 * easeOut(prog(t, s.t0 + 5.2, s.t0 + 6.6)));
+  ctx.restore(); claim('outro-title', 'text', 140, 600, W - 280, 260);
+  verse(W / 2, 1180, prog(t, s.t0 + 6.8, s.t0 + 8), 92);
+}
+
+// ---------- frame ----------
+function draw(frame) {
+  const t = frame / FPS; LAYOUT = [];
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.drawImage(ground, 0, 0);
+  const treeA = t < SCENES[1].t0 ? 0 : 1;
+  if (treeA) withCamera(camera(t), () => {
+    for (const [a, b, st] of E) branch(N[a], N[b], st, EDGE_T[a + '>' + b], t);
+    for (const id in N) if (N[id].kind !== 'point') medallion(N[id], t);
+  });
+  introCard(t); header(t); outroCard(t);
+  window.LAYOUT = LAYOUT;
+}
+window.draw = draw; window.FRAMES = FRAMES; window.FPS = FPS;
+window.CUES = SCENES.slice(1).map(s => s.t0);
+
+// ---------- sound: a low drone, a soft bell per medallion, a breath of air per camera move ----------
+const EVENTS = [];
+for (const id in APPEAR) EVENTS.push([APPEAR[id], N[id].kind === 'imam' ? 'bell' : N[id].kind === 'nabi' ? 'bellHi' : 'bellSoft']);
+SCENES.slice(2, -1).forEach(s => EVENTS.push([s.t0, 'air']));
+EVENTS.push([SCENES[SCENES.length - 1].t0, 'airLong'], [EDGE_T['fhasan>hasan'], 'shimmer'], [3.4, 'bellHi'], [5.6, 'bell']);
+window.SCORE = ac => {
+  const out = ac.createGain(); out.gain.value = .9; out.connect(ac.destination);
+  // reverb: a decaying noise impulse
+  const rv = ac.createConvolver(), L = Math.floor(ac.sampleRate * 3.2), ib = ac.createBuffer(2, L, ac.sampleRate), rr = rng(5);
+  for (let c = 0; c < 2; c++) { const d = ib.getChannelData(c); for (let i = 0; i < L; i++) d[i] = (rr() * 2 - 1) * Math.pow(1 - i / L, 3); }
+  rv.buffer = ib; const wet = ac.createGain(); wet.gain.value = .35; rv.connect(wet); wet.connect(out);
+  const bus = ac.createGain(); bus.connect(out); bus.connect(rv);
+  // drone: D and A, slow filter breathing
+  const dr = ac.createGain(); dr.gain.setValueAtTime(0, 0); dr.gain.linearRampToValueAtTime(.07, 4); dr.gain.setValueAtTime(.07, DUR - 5); dr.gain.linearRampToValueAtTime(0, DUR);
+  const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = .5; dr.connect(lp); lp.connect(bus);
+  const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = .07; lg.gain.value = 160; lfo.connect(lg); lg.connect(lp.frequency); lfo.start(0); lfo.stop(DUR);
+  [[73.42, 'sawtooth', .5], [110, 'triangle', .8], [146.83, 'sine', .6], [73.9, 'sawtooth', .35]].forEach(([f, ty, g]) => {
+    const o = ac.createOscillator(), gg = ac.createGain(); o.type = ty; o.frequency.value = f; gg.gain.value = g; o.connect(gg); gg.connect(dr); o.start(0); o.stop(DUR); });
+  const noise = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), nd = noise.getChannelData(0), nr = rng(9);
+  for (let i = 0; i < nd.length; i++) nd[i] = nr() * 2 - 1;
+  // D hijaz: D Eb F# G A Bb C
+  const SCALE = [293.66, 311.13, 369.99, 392, 440, 466.16, 523.25, 587.33];
+  let bi = 0;
+  const bell = (t, f, v) => { [[1, 1, 2.6], [2.76, .35, 1.2], [5.4, .12, .6], [.5, .3, 3]].forEach(([m, a, d]) => {
+    const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * m; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v * a, t + .006);
+    g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g); g.connect(bus); o.start(t); o.stop(t + d + .1); }); };
+  const air = (t, d, v) => { const s = ac.createBufferSource(); s.buffer = noise; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(2400, t + d * .6); f.frequency.exponentialRampToValueAtTime(600, t + d);
+    const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + d * .45); g.gain.linearRampToValueAtTime(0, t + d);
+    s.connect(f); f.connect(g); g.connect(bus); s.start(t, (t * 7.3) % 3); s.stop(t + d); };
+  for (const [t, kind] of EVENTS.sort((a, b) => a[0] - b[0])) {
+    if (kind === 'bell') bell(t, SCALE[[0, 4, 3, 2][bi++ % 4]], .16);
+    else if (kind === 'bellSoft') bell(t, SCALE[[4, 5, 7, 3][bi++ % 4]], .09);
+    else if (kind === 'bellHi') { bell(t, SCALE[7], .14); bell(t + .12, SCALE[4], .1); }
+    else if (kind === 'shimmer') for (let i = 0; i < 7; i++) bell(t + i * .14, SCALE[(i * 2) % 8] * 2, .05);
+    else if (kind === 'air') air(t - .15, 1.4, .05);
+    else if (kind === 'airLong') air(t, 3.6, .07);
+  }
+};
+
+if (!new URLSearchParams(location.search).has('render')) {
+  window.READY.then(() => {
+    let start = performance.now();
+    const loop = () => { draw(Math.floor((performance.now() - start) / 1000 * FPS) % FRAMES); requestAnimationFrame(loop); };
+    loop();
+    addEventListener('click', () => { const ac = new AudioContext(); window.SCORE(ac); start = performance.now() + 50; }, { once: true });
+  });
+}
+</script>
+</body>
+</html>
