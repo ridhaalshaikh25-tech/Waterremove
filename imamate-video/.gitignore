@@ -1,3 +1,10 @@
 node_modules/
 check/
 out/
+audio/*.f32
+audio/*.wav
+audio/*.m4a
+audio/*.rnnn
+audio/transcript*.json
+audio/verify.json
+audio/words.json

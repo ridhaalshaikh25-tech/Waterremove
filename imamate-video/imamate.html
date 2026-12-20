@@ -69,35 +69,41 @@ E.push(['zahra', 'ali', 'bar'], ['husayn', 'couple', 'trunk'], ['hasan', 'couple
        ['fhasan', 'hasan', 'meet'], ['ali', 'abutalib', 'trunk'], ['ali', 'asad', 'kin'],
        ['zahra', 'nabi', 'trunk'], ['zahra', 'khadija', 'kin']);
 
-// ---------- storyboard (draft timing; replace the lengths with the narration's) ----------
+// ---------- storyboard, timed to the narration (audio/timing.json from audio/edit.py) ----------
+const TIMING = {"scenes": {"intro": 0, "mahdi": 16.04, "askari": 29.12, "hadi": 40.85, "jawad": 54.7, "rida": 67.43, "kazim": 79.43, "sadiq": 92.75, "baqir": 108.28, "sajjad": 127.4, "husayn": 141.82, "hasan": 154.91, "ali": 164.36, "zahra": 177.08, "outro": 190.66}, "cues": {"verse": 1.96, "title": 6.73, "mahdi:father": 24.35, "mahdi:mother": 27.07, "askari:father": 36.16, "askari:mother": 38.78, "hadi:father": 47.87, "hadi:mother": 50.64, "jawad:father": 61.81, "jawad:mother": 64.44, "rida:father": 74.08, "rida:mother": 76.08, "kazim:father": 86.52, "kazim:mother": 89.95, "sadiq:father": 100.38, "sadiq:mother": 102.6, "baqir:father": 114.67, "baqir:mother": 117.27, "sajjad:father": 136.35, "sajjad:mother": 138.46, "husayn:father": 149.29, "husayn:mother": 152.11, "ali:father": 172.47, "ali:mother": 174.5, "zahra:father": 183.08, "zahra:mother": 187.61, "baqir:meet": 122.6, "hasan:side": 157.32, "outro:root": 201.41, "outro:verse": 204.51}, "total": 209.72};
 // header: [ordinal, full name, note]; show: nodes revealed in this scene (each pops, its edge draws in)
 const ORD = ['الثاني عشر', 'الحادي عشر', 'العاشر', 'التاسع', 'الثامن', 'السابع', 'السادس', 'الخامس', 'الرابع', 'الثالث'];
-const FULL = ['محمد بن الحسن المهدي', 'الحسن بن علي العسكري', 'علي بن محمد الهادي', 'محمد بن علي الجواد', 'علي بن موسى الرضا',
+const FULL = ['المهدي بن الحسن', 'الحسن بن علي العسكري', 'علي بن محمد الهادي', 'محمد بن علي الجواد', 'علي بن موسى الرضا',
               'موسى بن جعفر الكاظم', 'جعفر بن محمد الصادق', 'محمد بن علي الباقر', 'علي بن الحسين السجاد', 'الحسين بن علي'];
 const SUB = ['الحجة القائم', '', '', '', '', '', '', 'فيه التقى نسل الحسن ونسل الحسين', 'زين العابدين', 'سيد الشهداء'];
-const SCENES = [{ id: 'intro', len: 10 }];
+const SCENES = [{ id: 'intro' }];
 trunk.forEach(([id], k) => {
   const show = k === 0 ? ['mahdi'] : [];
   if (k < 9) show.push(trunk[k + 1][0], mothers[k][0]); else show.push('ali', 'zahra');
-  SCENES.push({ id, len: k === 7 ? 9 : 7, focus: id, show, head: ['الإمام ' + ORD[k], FULL[k], SUB[k]] });
+  SCENES.push({ id, focus: id, show, head: ['الإمام ' + ORD[k], FULL[k], SUB[k]] });
 });
-SCENES.push({ id: 'hasan', len: 7, focus: 'hasan', show: ['hasan', 'fhasan:meet'], head: ['الإمام الثاني', 'الحسن بن علي المجتبى', 'أخو الحسين، ابن علي وفاطمة'] });
-SCENES.push({ id: 'ali', len: 7, focus: 'ali', show: ['abutalib', 'asad'], head: ['الإمام الأول', 'علي بن أبي طالب', 'أمير المؤمنين'] });
-SCENES.push({ id: 'zahra', len: 8, focus: 'zahra', show: ['nabi', 'khadija'], head: ['الأصل', 'بيت النبوة', 'فاطمة الزهراء بنت رسول الله ﷺ'] });
-SCENES.push({ id: 'outro', len: 12 });
-let acc = 0; for (const s of SCENES) { s.t0 = acc; acc += s.len; s.t1 = acc; }
-const DUR = acc, FRAMES = Math.round(DUR * FPS);
+SCENES.push({ id: 'hasan', focus: 'hasan', show: ['hasan', 'fhasan:meet'], head: ['الإمام الثاني', 'الحسن بن علي المجتبى', 'أخو الحسين، ابن علي وفاطمة'] });
+SCENES.push({ id: 'ali', focus: 'ali', show: ['abutalib', 'asad'], head: ['الإمام الأول', 'علي بن أبي طالب', 'أمير المؤمنين'] });
+SCENES.push({ id: 'zahra', focus: 'zahra', show: ['nabi', 'khadija'], head: ['الأصل', 'بيت النبوة', 'فاطمة الزهراء بنت رسول الله ﷺ'] });
+SCENES.push({ id: 'outro' });
+SCENES.forEach((s, i) => { s.t0 = TIMING.scenes[s.id]; });
+SCENES.forEach((s, i) => { s.t1 = i + 1 < SCENES.length ? SCENES[i + 1].t0 : TIMING.total; s.len = s.t1 - s.t0; });
+const CUE = TIMING.cues;
+const DUR = TIMING.total, FRAMES = Math.round(DUR * FPS);
 
+const PULSE = [[CUE['baqir:meet'], 'fhasan'], [CUE['baqir:meet'] + .3, 'baqir']];
 // reveal times per node / edge, derived from the scenes
 const APPEAR = {}, EDGE_T = {};
 for (const s of SCENES) (s.show || []).forEach((tok, i) => {
   const [id, mode] = tok.split(':');
-  const t = s.t0 + (s.id === 'mahdi' && id === 'mahdi' ? .2 : 1.0 + i * 1.1);
-  if (mode === 'meet') { EDGE_T['fhasan>hasan'] = s.t0 + 2.4; return; }
+  if (mode === 'meet') { EDGE_T['fhasan>hasan'] = CUE['hasan:side'] + .4; return; }
+  let t = s.t0 + 1.0 + i * 1.1;
+  if (s.id === 'mahdi' && id === 'mahdi') t = s.t0 + .3;
+  else if (CUE[s.id + ':father'] !== undefined) t = (i === s.show.length - 1 ? CUE[s.id + ':mother'] : CUE[s.id + ':father']) ?? t;
   APPEAR[id] = t;
 });
 for (const [a, b, st] of E) { const k = a + '>' + b; if (EDGE_T[k] === undefined) EDGE_T[k] = Math.max(APPEAR[a] ?? 0, APPEAR[b] - .35); }
-APPEAR.hasan = SCENES.find(s => s.id === 'hasan').t0 + .9;
+APPEAR.hasan = SCENES.find(s => s.id === 'hasan').t0 + .45;
 EDGE_T['hasan>couple'] = APPEAR.hasan - .3; EDGE_T['zahra>ali'] = APPEAR.zahra + .2; EDGE_T['husayn>couple'] = APPEAR.zahra + .5;
 
 // ---------- camera ----------
@@ -166,8 +172,9 @@ function medallion(n, t) {
   const p = back(prog(t, t0, t0 + .7)), a = prog(t, t0, t0 + .35);
   const r = (n.kind === 'imam' ? R_IMAM : n.kind === 'nabi' ? R_KIN + 8 : R_KIN);
   ctx.save(); ctx.translate(n.x, n.y); ctx.scale(p, p); ctx.globalAlpha = a;
-  // a ring of light the moment it lands
-  const flash = 1 - prog(t, t0 + .1, t0 + 1.4);
+  // a ring of light the moment it lands, and again when the narration names it
+  let flash = 1 - prog(t, t0 + .1, t0 + 1.4);
+  for (const [pt, pid] of PULSE) if (pid === n.id && t >= pt) flash = Math.max(flash, Math.sin(prog(t, pt, pt + 2.2) * Math.PI));
   if (flash > 0) { const g = ctx.createRadialGradient(0, 0, r * .8, 0, 0, r * 2.1); g.addColorStop(0, `rgba(217,184,102,${.5 * flash})`); g.addColorStop(1, 'rgba(217,184,102,0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 2.1, 0, 7); ctx.fill(); }
   ctx.fillStyle = 'rgba(60,40,10,.18)'; ctx.beginPath(); ctx.arc(6, 9, r + 10, 0, 7); ctx.fill();
@@ -270,19 +277,18 @@ function verse(cx, cy, a, size = 100) {
 }
 function introCard(t) {
   const s = SCENES[0]; if (t >= s.t1) return;
-  const a = prog(t, .4, 1.6) * (1 - prog(t, s.t1 - 1.6, s.t1 - .4));
-  // bismillah, then the verse, then the title
-  ctx.save(); ctx.globalAlpha = a * (1 - prog(t, 3.0, 3.6));
+  const a = prog(t, .1, .7) * (1 - prog(t, s.t1 - 1.4, s.t1 - .3)), V = CUE.verse, TT = CUE.title;
+  ctx.save(); ctx.globalAlpha = a * (1 - prog(t, V - .45, V - .05));
   arText('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ', W / 2, 860, 74, GREEN_D, { family: '"Amiri Quran"', weight: 400 });
   ctx.restore();
-  verse(W / 2, 640, a * prog(t, 3.4, 4.4), 96);
-  const ta = a * prog(t, 5.6, 6.6);
+  verse(W / 2, 640, a * prog(t, V, V + .8), 96);
+  const ta = a * prog(t, TT - .1, TT + .9);
   if (ta > 0) {
     ctx.save(); ctx.globalAlpha = ta;
-    rule(W / 2, 1150, 300 * easeOut(prog(t, 5.6, 6.8)));
+    rule(W / 2, 1150, 300 * easeOut(prog(t, TT - .1, TT + 1.1)));
     arText('شجرة الأئمة', W / 2, 1255, 120, GREEN_D);
     arText('الاثني عشر', W / 2, 1390, 96, GOLD);
-    rule(W / 2, 1480, 300 * easeOut(prog(t, 5.8, 7)));
+    rule(W / 2, 1480, 300 * easeOut(prog(t, TT + .1, TT + 1.3)));
     ctx.restore(); claim('title', 'text', W / 2 - 360, 1170, 720, 290);
   }
 }
@@ -293,17 +299,17 @@ function rule(cx, y, half) {
 }
 function outroCard(t) {
   const s = SCENES[SCENES.length - 1]; if (t < s.t0) return;
-  const a = prog(t, s.t0 + 5, s.t0 + 6.2);
+  const R0 = CUE['outro:root'] - 2.2, a = prog(t, R0, R0 + 1.1);
   if (a <= 0) return;
   ctx.save(); ctx.globalAlpha = a * .84; ctx.fillStyle = PARCH; ctx.fillRect(0, 0, W, H); ctx.restore();
   LAYOUT = LAYOUT.filter(b => b.kind !== 'keep' && !b.id.endsWith('-alt'));   // the tree is veiled behind the closing card
   ctx.save(); ctx.globalAlpha = a;
-  rule(W / 2, 560, 300 * easeOut(prog(t, s.t0 + 5, s.t0 + 6.4)));
+  rule(W / 2, 560, 300 * easeOut(prog(t, R0, R0 + 1.4)));
   arText('اثنا عشر إمامًا', W / 2, 680, 112, GREEN_D);
-  arText('أصلها واحد: بيت النبوة', W / 2, 820, 64, GOLD);
-  rule(W / 2, 910, 300 * easeOut(prog(t, s.t0 + 5.2, s.t0 + 6.6)));
+  arText('أصلها واحد: بيت النبوة', W / 2, 820, 64 * 1, GOLD, { alpha: prog(t, CUE['outro:root'] - .1, CUE['outro:root'] + .7) });
+  rule(W / 2, 910, 300 * easeOut(prog(t, R0 + .2, R0 + 1.6)));
   ctx.restore(); claim('outro-title', 'text', 140, 600, W - 280, 260);
-  verse(W / 2, 1180, prog(t, s.t0 + 6.8, s.t0 + 8), 92);
+  verse(W / 2, 1180, prog(t, CUE['outro:verse'] - .2, CUE['outro:verse'] + .8), 92);
 }
 
 // ---------- frame ----------
@@ -325,7 +331,7 @@ window.CUES = SCENES.slice(1).map(s => s.t0);
 const EVENTS = [];
 for (const id in APPEAR) EVENTS.push([APPEAR[id], N[id].kind === 'imam' ? 'bell' : N[id].kind === 'nabi' ? 'bellHi' : 'bellSoft']);
 SCENES.slice(2, -1).forEach(s => EVENTS.push([s.t0, 'air']));
-EVENTS.push([SCENES[SCENES.length - 1].t0, 'airLong'], [EDGE_T['fhasan>hasan'], 'shimmer'], [3.4, 'bellHi'], [5.6, 'bell']);
+EVENTS.push([SCENES[SCENES.length - 1].t0, 'airLong'], [EDGE_T['fhasan>hasan'], 'shimmer'], [CUE['baqir:meet'], 'shimmer'], [CUE.verse, 'bellHi'], [CUE.title, 'bell'], [CUE['outro:verse'], 'bellHi']);
 window.SCORE = ac => {
   const out = ac.createGain(); out.gain.value = .9; out.connect(ac.destination);
   // reverb: a decaying noise impulse
