@@ -88,7 +88,12 @@ SCENES.push({ id: 'zahra', focus: 'zahra', show: ['nabi', 'khadija'], head: ['ا
 SCENES.push({ id: 'outro' });
 // visuals lead the voice: a scene starts (camera moves, title in) before its first word, and each
 // parent is already landing as the narrator names them
-const LEAD_SCENE = .9, LEAD_CUE = .6;
+// the narration is played 20% faster (audio/narration-fast.wav, atempo 1.2): scale its timeline
+const SPEED = 1.2;
+for (const k in TIMING.scenes) TIMING.scenes[k] /= SPEED;
+for (const k in TIMING.cues) TIMING.cues[k] /= SPEED;
+TIMING.total /= SPEED;
+const LEAD_SCENE = .75, LEAD_CUE = .5;
 for (const k in TIMING.scenes) if (k !== 'intro') TIMING.scenes[k] = Math.max(0, TIMING.scenes[k] - LEAD_SCENE);
 for (const k in TIMING.cues) TIMING.cues[k] = Math.max(0, TIMING.cues[k] - LEAD_CUE);
 SCENES.forEach((s, i) => { s.t0 = TIMING.scenes[s.id]; });
